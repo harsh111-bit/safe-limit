@@ -1,8 +1,8 @@
 // A minimal Express app protected by safe-limit.
-//   npm i express pg safe-limit
+//   npm i express pg @harsh_chaudhary/safe-limit
 import express from 'express';
 import pg from 'pg';
-import { createLimiter, rateLimit } from 'safe-limit';
+import { createLimiter, rateLimit } from '@harsh_chaudhary/safe-limit';
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 const limiter = createLimiter({ pool, limit: 5, windowMs: 60_000 });
