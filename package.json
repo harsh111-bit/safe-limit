@@ -1,0 +1,64 @@
+{
+  "name": "safe-limit",
+  "version": "0.1.0",
+  "description": "Race-free rate limiting and idempotency keys for Node.js on PostgreSQL. No Redis needed.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "race-demo": "tsx scripts/race-demo.ts",
+    "prepublishOnly": "npm run build"
+  },
+  "keywords": [
+    "rate-limit",
+    "rate-limiter",
+    "postgres",
+    "postgresql",
+    "idempotency",
+    "advisory-lock",
+    "typescript",
+    "express"
+  ],
+  "author": "Harsh Chaudhary (https://github.com/harsh111-bit)",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/harsh111-bit/safe-limit.git"
+  },
+  "homepage": "https://harsh111-bit.github.io/safe-limit/",
+  "bugs": {
+    "url": "https://github.com/harsh111-bit/safe-limit/issues"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "peerDependencies": {
+    "pg": ">=8"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.25",
+    "@types/node": "^20.14.0",
+    "@types/pg": "^8.11.6",
+    "@types/supertest": "^7.2.1",
+    "express": "^4.22.3",
+    "pg": "^8.12.0",
+    "supertest": "^7.3.2",
+    "tsx": "^4.16.0",
+    "typescript": "^5.5.0",
+    "vitest": "^2.0.0"
+  }
+}
