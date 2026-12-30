@@ -1,0 +1,57 @@
+{
+  "limit": 5,
+  "requests": 100,
+  "runs": 10,
+  "results": [
+    {
+      "scenario": "naive, no work between check and write",
+      "admitted": [
+        97,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "avgMs": 60
+    },
+    {
+      "scenario": "naive, 5 ms of app work between check and write",
+      "admitted": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "avgMs": 38
+    },
+    {
+      "scenario": "safe-limit",
+      "admitted": [
+        5,
+        5,
+        5,
+        5,
+        5,
+        5,
+        5,
+        5,
+        5,
+        5
+      ],
+      "avgMs": 171
+    }
+  ],
+  "recordedAt": "2026-12-30T08:44:59.726Z",
+  "node": "v22.23.5"
+}

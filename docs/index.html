@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>safe-limit: race-free rate limiting on PostgreSQL</title>
+<meta name="description" content="A limit of 5 should mean 5, even with 100 simultaneous requests. Race-free rate limiting and idempotency keys for Node.js on PostgreSQL.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+  :root {
+    --bg: #f6f5f1; --panel: #ffffff; --fg: #1b1d22; --muted: #5d6270; --line: #dcdad2;
+    --ok: #1f8a4c; --ok-soft: #d6efe0; --bad: #c8451f; --bad-soft: #f8ddd3; --idle: #e4e2db;
+    --accent: #2f5fd0; --code-bg: #f0eee8;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #121418; --panel: #1a1d23; --fg: #e8e9ec; --muted: #9aa0ad; --line: #2c3039;
+      --ok: #3fbf74; --ok-soft: #173826; --bad: #f0714a; --bad-soft: #42221a; --idle: #2a2e36;
+      --accent: #7ea2ff; --code-bg: #20242b; color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #121418; --panel: #1a1d23; --fg: #e8e9ec; --muted: #9aa0ad; --line: #2c3039;
+    --ok: #3fbf74; --ok-soft: #173826; --bad: #f0714a; --bad-soft: #42221a; --idle: #2a2e36;
+    --accent: #7ea2ff; --code-bg: #20242b; color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 16px/1.6 "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 0;
+  }
+  .wrap { max-width: 1040px; margin: 0 auto; padding-block: 48px 64px; }
+  .mono, code, pre { font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+  header .tag { font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  h1 { font-size: clamp(32px, 5vw, 52px); line-height: 1.1; margin: 10px 0 16px; letter-spacing: -0.02em; text-wrap: balance; }
+  h1 .num { color: var(--ok); }
+  .lede { font-size: 19px; color: var(--muted); max-width: 62ch; margin: 0 0 24px; }
+  .links { display: flex; flex-wrap: wrap; gap: 10px; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 8px;
+    border: 1px solid var(--line); background: var(--panel); color: var(--fg); text-decoration: none;
+    font: 500 15px "IBM Plex Sans", system-ui, sans-serif; cursor: pointer;
+  }
+  .btn.primary { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+  .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .install { margin-top: 22px; display: inline-flex; align-items: center; gap: 10px; background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px 8px 14px; max-width: 100%; }
+  .install code { font-size: 14px; white-space: nowrap; overflow-x: auto; }
+  .install button { border: 0; background: transparent; color: var(--muted); cursor: pointer; font: 500 13px "IBM Plex Sans", sans-serif; padding: 4px 6px; }
+
+  section { margin-top: 56px; }
+  h2 { font-size: 24px; margin: 0 0 6px; letter-spacing: -0.01em; }
+  .sub { color: var(--muted); margin: 0 0 20px; max-width: 70ch; }
+
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin-bottom: 18px; }
+  .controls .meta { color: var(--muted); font-size: 14px; }
+  .arena { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 760px) { .arena { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px; min-width: 0; }
+  .panel h3 { margin: 0; font-size: 16px; }
+  .panel .how { font-size: 13px; color: var(--muted); margin: 2px 0 14px; }
+  .grid { display: grid; grid-template-columns: repeat(20, 1fr); gap: 4px; }
+  .cell { aspect-ratio: 1; border-radius: 3px; background: var(--idle); transition: background-color .18s ease, transform .18s ease; max-width: 100%; }
+  .cell.ok { background: var(--ok); }
+  .cell.over { background: var(--bad); }
+  .cell.denied { background: var(--line); opacity: .55; }
+  .tally { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 14px; flex-wrap: wrap; }
+  .tally .big { font: 600 40px/1 "IBM Plex Mono", monospace; }
+  .tally .big small { font-size: 16px; color: var(--muted); font-weight: 500; }
+  .verdict { font-size: 14px; font-weight: 600; padding: 4px 10px; border-radius: 999px; }
+  .verdict.bad { background: var(--bad-soft); color: var(--bad); }
+  .verdict.good { background: var(--ok-soft); color: var(--ok); }
+  .legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 13px; color: var(--muted); margin-top: 14px; }
+  .legend i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+
+  .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; min-width: 560px; }
+  th, td { text-align: left; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  th { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+  tr:last-child td { border-bottom: 0; }
+  td.runs { font-family: "IBM Plex Mono", monospace; font-size: 13px; color: var(--muted); }
+  td.range { font-family: "IBM Plex Mono", monospace; font-weight: 600; }
+  td.range.bad { color: var(--bad); } td.range.good { color: var(--ok); }
+  .fine { font-size: 13px; color: var(--muted); margin-top: 10px; }
+
+  .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; counter-reset: s; }
+  @media (max-width: 860px) { .steps { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 520px) { .steps { grid-template-columns: 1fr; } }
+  .step { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; min-width: 0; }
+  .step::before { counter-increment: s; content: counter(s); font: 600 13px "IBM Plex Mono", monospace; color: var(--accent); }
+  .step p { margin: 6px 0 0; font-size: 14px; color: var(--muted); }
+  .step code { font-size: 12.5px; color: var(--fg); word-break: break-word; }
+
+  pre { background: var(--code-bg); border: 1px solid var(--line); border-radius: 12px; padding: 18px; overflow-x: auto; font-size: 13.5px; line-height: 1.6; margin: 0; }
+  .k { color: var(--accent); } .s { color: var(--ok); } .c { color: var(--muted); }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 860px) { .two { grid-template-columns: 1fr; } }
+  .two > * { min-width: 0; }
+  .two > pre { align-self: start; }
+  .trade { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+  .trade li { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; font-size: 14.5px; }
+  .trade b { display: block; margin-bottom: 2px; }
+  footer { margin-top: 64px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; }
+  footer a { color: inherit; }
+  @media (prefers-reduced-motion: reduce) { .cell { transition: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="tag mono">safe-limit · npm package · MIT</div>
+    <h1>A limit of <span class="num">5</span> should mean 5,<br>even with 100 requests at once.</h1>
+    <p class="lede">Race-free rate limiting and idempotency keys for Node.js on PostgreSQL. No Redis needed. It works across several servers, double-clicks count once, and every claim on this page is checked by tests on each push.</p>
+    <div class="links">
+      <a class="btn primary" href="https://github.com/harsh111-bit/safe-limit">View code on GitHub</a>
+      <a class="btn" href="https://www.npmjs.com/package/safe-limit">npm</a>
+      <a class="btn" href="https://github.com/harsh111-bit/safe-limit/actions/workflows/ci.yml">CI runs</a>
+    </div>
+    <div class="install"><code id="cmd">npm install safe-limit pg</code><button id="copy" type="button">Copy</button></div>
+  </header>
+
+  <section aria-labelledby="race">
+    <h2 id="race">Fire 100 simultaneous requests</h2>
+    <p class="sub">This replays real runs recorded against PostgreSQL 16. On the left is the usual "count the rows, then insert" limiter. On the right is safe-limit. Each square is one request.</p>
+    <div class="controls">
+      <button class="btn primary" id="fire" type="button">Fire burst</button>
+      <span class="meta mono" id="runMeta">limit 5 · 100 requests</span>
+    </div>
+    <div class="arena">
+      <div class="panel">
+        <h3>Naive check-then-write</h3>
+        <p class="how mono">SELECT count(*) … ; INSERT …</p>
+        <div class="grid" id="gridNaive" aria-hidden="true"></div>
+        <div class="tally"><div class="big" id="numNaive">–<small> / 5 allowed</small></div><span class="verdict" id="verNaive" hidden></span></div>
+      </div>
+      <div class="panel">
+        <h3>safe-limit</h3>
+        <p class="how mono">pg_advisory_xact_lock(key) → check → insert</p>
+        <div class="grid" id="gridSafe" aria-hidden="true"></div>
+        <div class="tally"><div class="big" id="numSafe">–<small> / 5 allowed</small></div><span class="verdict" id="verSafe" hidden></span></div>
+      </div>
+    </div>
+    <div class="legend"><span><i style="background:var(--ok)"></i>admitted within the limit</span><span><i style="background:var(--bad)"></i>admitted over the limit</span><span><i style="background:var(--line)"></i>correctly refused (429)</span></div>
+    <p class="sr-only" id="live" aria-live="polite" style="position:absolute;left:-9999px"></p>
+  </section>
+
+  <section aria-labelledby="numbers">
+    <h2 id="numbers">The recorded numbers</h2>
+    <p class="sub">10 bursts per limiter, 100 simultaneous requests each, limit 5. Reproduce them with <code>npm run race-demo</code>.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Limiter</th><th>Admitted</th><th>Each run</th><th>Avg burst</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+    <p class="fine mono" id="recorded"></p>
+  </section>
+
+  <section aria-labelledby="how">
+    <h2 id="how">How one call works</h2>
+    <p class="sub">Each <code>consume()</code> is one short transaction. Callers for the same key wait their turn, and other keys are never blocked.</p>
+    <div class="steps">
+      <div class="step"><p><b>Lock this key only</b><br><code>pg_advisory_xact_lock(hash(key))</code></p></div>
+      <div class="step"><p><b>Seen this request?</b><br>A repeated <code>Idempotency-Key</code> gets the earlier answer and uses no quota.</p></div>
+      <div class="step"><p><b>Count the window</b><br>Adds up the cost used in the sliding window, using the database clock.</p></div>
+      <div class="step"><p><b>Insert and commit</b><br>The commit releases the lock, so a crashed process can never leave a key stuck.</p></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="use">
+    <h2 id="use">Use it</h2>
+    <div class="two">
+<pre><span class="k">import</span> pg <span class="k">from</span> <span class="s">'pg'</span>;
+<span class="k">import</span> { createLimiter, rateLimit } <span class="k">from</span> <span class="s">'safe-limit'</span>;
+
+<span class="k">const</span> pool = <span class="k">new</span> pg.Pool();
+<span class="k">const</span> limiter = createLimiter({
+  pool, limit: 5, windowMs: 60_000,
+});
+<span class="k">await</span> limiter.migrate();
+
+<span class="c">// Express: RateLimit-* headers, 429 + Retry-After,</span>
+<span class="c">// and Idempotency-Key support built in.</span>
+app.post(<span class="s">'/api/feedback'</span>,
+  rateLimit(limiter, {
+    key: (req) =&gt; <span class="s">`feedback:${req.user.id}`</span>,
+  }),
+  handler);</pre>
+      <ul class="trade">
+        <li><b>Advisory lock, not SERIALIZABLE</b>Serializable would also stop the race, but a burst turns into a pile of retry errors. A per-key lock simply makes callers wait.</li>
+        <li><b>Sliding log, not a fixed counter</b>A fixed window lets up to twice the limit through around the boundary. The log gives exact windows and weighted cost, and <code>cleanup()</code> keeps it small.</li>
+        <li><b>PostgreSQL, not Redis</b>Many apps already run PostgreSQL. For limits that protect writes, such as forms, OTPs and payments, being exact matters more than raw speed.</li>
+        <li><b>The cost</b>Requests for the same key are served one at a time; a burst of 100 cleared in about 170 ms. For very hot keys, put a Redis or in-memory limiter in front.</li>
+      </ul>
+    </div>
+  </section>
+
+  <footer>
+    <span>Built by <a href="https://github.com/harsh111-bit">Harsh Chaudhary</a> · <a href="https://www.linkedin.com/in/harsh-chaudhary-a6a908195/">LinkedIn</a></span>
+    <span class="mono">TypeScript · PostgreSQL · Vitest · GitHub Actions</span>
+  </footer>
+</div>
+
+<script>
+(function () {
+  var FALLBACK = {"limit":5,"requests":100,"runs":10,"results":[
+    {"scenario":"naive, no work between check and write","admitted":[97,100,100,100,100,100,100,100,100,100],"avgMs":60},
+    {"scenario":"naive, 5 ms of app work between check and write","admitted":[100,100,100,100,100,100,100,100,100,100],"avgMs":38},
+    {"scenario":"safe-limit","admitted":[5,5,5,5,5,5,5,5,5,5],"avgMs":171}]};
+
+  var data = FALLBACK, run = 0, timers = [];
+  var $ = function (id) { return document.getElementById(id); };
+
+  function build(grid) {
+    grid.innerHTML = '';
+    for (var i = 0; i < 100; i++) { var d = document.createElement('div'); d.className = 'cell'; grid.appendChild(d); }
+  }
+  function label(s) {
+    if (s === 'safe-limit') return 'safe-limit';
+    return s.replace('naive, ', 'Naive: ').replace('no work', 'no app work');
+  }
+  function renderTable() {
+    var rows = data.results.map(function (r) {
+      var mn = Math.min.apply(null, r.admitted), mx = Math.max.apply(null, r.admitted);
+      var good = mx <= data.limit;
+      return '<tr><td>' + label(r.scenario) + '</td><td class="range ' + (good ? 'good' : 'bad') + '">' +
+        (mn === mx ? mn : mn + '–' + mx) + ' / ' + data.limit + '</td><td class="runs">' + r.admitted.join(' ') +
+        '</td><td class="runs">' + r.avgMs + ' ms</td></tr>';
+    });
+    $('rows').innerHTML = rows.join('');
+    if (data.recordedAt) $('recorded').textContent = 'Recorded ' + data.recordedAt.slice(0, 10) + ' on PostgreSQL 16 · Node ' + (data.node || '') + ' · ' + data.requests + ' requests × ' + data.runs + ' runs';
+  }
+  function animate(grid, admitted, numEl, verEl, limit) {
+    var cells = grid.children, order = [];
+    for (var i = 0; i < 100; i++) order.push(i);
+    for (var j = order.length - 1; j > 0; j--) { var k = Math.floor(Math.random() * (j + 1)); var t = order[j]; order[j] = order[k]; order[k] = t; }
+    var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var count = 0;
+    order.forEach(function (idx, n) {
+      var cls = n < Math.min(admitted, limit) ? 'ok' : (n < admitted ? 'over' : 'denied');
+      var go = function () {
+        cells[idx].className = 'cell ' + cls;
+        if (cls !== 'denied') { count++; numEl.firstChild.nodeValue = String(count); }
+      };
+      if (reduce) go(); else timers.push(setTimeout(go, 8 * n + Math.random() * 120));
+    });
+    var done = function () {
+      numEl.firstChild.nodeValue = String(admitted);
+      var bad = admitted > limit;
+      verEl.hidden = false;
+      verEl.className = 'verdict ' + (bad ? 'bad' : 'good');
+      verEl.textContent = bad ? (admitted - limit) + ' got in over the limit' : 'exactly the limit';
+    };
+    if (reduce) done(); else timers.push(setTimeout(done, 8 * 100 + 160));
+  }
+  function fire() {
+    timers.forEach(clearTimeout); timers = [];
+    var naive = data.results[0], safe = data.results[data.results.length - 1];
+    var r = run % data.runs; run++;
+    build($('gridNaive')); build($('gridSafe'));
+    $('verNaive').hidden = true; $('verSafe').hidden = true;
+    $('numNaive').firstChild.nodeValue = '0'; $('numSafe').firstChild.nodeValue = '0';
+    $('runMeta').textContent = 'limit ' + data.limit + ' · ' + data.requests + ' requests · recorded run ' + (r + 1) + ' of ' + data.runs;
+    animate($('gridNaive'), naive.admitted[r], $('numNaive'), $('verNaive'), data.limit);
+    animate($('gridSafe'), safe.admitted[r], $('numSafe'), $('verSafe'), data.limit);
+    $('live').textContent = 'Naive limiter admitted ' + naive.admitted[r] + '. safe-limit admitted ' + safe.admitted[r] + '. Limit ' + data.limit + '.';
+    $('fire').textContent = 'Fire again';
+  }
+
+  build($('gridNaive')); build($('gridSafe'));
+  renderTable();
+  $('fire').addEventListener('click', fire);
+  $('copy').addEventListener('click', function () {
+    var b = this, txt = $('cmd').textContent;
+    var ok = function () { b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy'; }, 1500); };
+    try {
+      navigator.clipboard.writeText(txt).then(ok, function () { select(); });
+    } catch (e) { select(); }
+    function select() { var r = document.createRange(); r.selectNodeContents($('cmd')); var s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+  });
+  fetch('results.json').then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+    if (j && j.results) { data = j; renderTable(); }
+  }).catch(function () {});
+})();
+</script>
+</body>
+</html>
