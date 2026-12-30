@@ -118,10 +118,10 @@
     <p class="lede">Race-free rate limiting and idempotency keys for Node.js on PostgreSQL. No Redis needed. It works across several servers, double-clicks count once, and every claim on this page is checked by tests on each push.</p>
     <div class="links">
       <a class="btn primary" href="https://github.com/harsh111-bit/safe-limit">View code on GitHub</a>
-      <a class="btn" href="https://www.npmjs.com/package/safe-limit">npm</a>
+      <a class="btn" href="https://www.npmjs.com/package/@harsh_chaudhary/safe-limit">npm</a>
       <a class="btn" href="https://github.com/harsh111-bit/safe-limit/actions/workflows/ci.yml">CI runs</a>
     </div>
-    <div class="install"><code id="cmd">npm install safe-limit pg</code><button id="copy" type="button">Copy</button></div>
+    <div class="install"><code id="cmd">npm install @harsh_chaudhary/safe-limit pg</code><button id="copy" type="button">Copy</button></div>
   </header>
 
   <section aria-labelledby="race">
@@ -174,7 +174,7 @@
     <h2 id="use">Use it</h2>
     <div class="two">
 <pre><span class="k">import</span> pg <span class="k">from</span> <span class="s">'pg'</span>;
-<span class="k">import</span> { createLimiter, rateLimit } <span class="k">from</span> <span class="s">'safe-limit'</span>;
+<span class="k">import</span> { createLimiter, rateLimit } <span class="k">from</span> <span class="s">'@harsh_chaudhary/safe-limit'</span>;
 
 <span class="k">const</span> pool = <span class="k">new</span> pg.Pool();
 <span class="k">const</span> limiter = createLimiter({
