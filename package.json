@@ -44,7 +44,7 @@
     "url": "https://github.com/harsh111-bit/safe-limit/issues"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   },
   "peerDependencies": {
     "pg": ">=8"
