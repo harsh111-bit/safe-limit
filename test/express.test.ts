@@ -4,7 +4,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { createLimiter, rateLimit } from '../src/index.js';
 import { freshTable, makePool } from './helpers.js';
 
-const pool = makePool(30);
+const pool = makePool(20);
 const table = freshTable();
 
 afterAll(async () => {

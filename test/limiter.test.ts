@@ -3,7 +3,7 @@ import { createLimiter, rateLimit, type Limiter } from '../src/index.js';
 import { createNaiveLimiter } from './naive.js';
 import { freshTable, makePool, sleep } from './helpers.js';
 
-const pool = makePool(50);
+const pool = makePool(30);
 const tables: string[] = [];
 
 async function setup(limit: number, windowMs: number) {
@@ -83,7 +83,7 @@ describe('concurrency: the reason this library exists', () => {
 
   it('stays exact across several separate limiter instances (like several servers)', async () => {
     const { table } = await setup(LIMIT, 60_000);
-    const pools = Array.from({ length: 4 }, () => makePool(15));
+    const pools = Array.from({ length: 4 }, () => makePool(10));
     const instances: Limiter[] = pools.map((p) => createLimiter({ pool: p, limit: LIMIT, windowMs: 60_000, table }));
     try {
       const results = await Promise.all(
