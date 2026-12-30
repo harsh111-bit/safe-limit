@@ -10,7 +10,7 @@
     "esModuleInterop": true,
     "skipLibCheck": true,
     "paths": {
-      "safe-limit": [
+      "@harsh_chaudhary/safe-limit": [
         "./src/index.ts"
       ]
     }

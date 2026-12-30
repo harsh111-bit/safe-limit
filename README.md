@@ -1,7 +1,7 @@
 # safe-limit
 
 [![CI](https://github.com/harsh111-bit/safe-limit/actions/workflows/ci.yml/badge.svg)](https://github.com/harsh111-bit/safe-limit/actions/workflows/ci.yml)
-[![npm](https://img.shields.io/npm/v/safe-limit.svg)](https://www.npmjs.com/package/safe-limit)
+[![npm](https://img.shields.io/npm/v/@harsh_chaudhary/safe-limit.svg)](https://www.npmjs.com/package/@harsh_chaudhary/safe-limit)
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 **Race-free rate limiting and idempotency keys for Node.js on PostgreSQL. No Redis needed.**
@@ -27,14 +27,14 @@ You can reproduce these numbers yourself with `npm run race-demo`. The test suit
 ## Install
 
 ```bash
-npm install safe-limit pg
+npm install @harsh_chaudhary/safe-limit pg
 ```
 
 ## Use
 
 ```ts
 import pg from 'pg';
-import { createLimiter } from 'safe-limit';
+import { createLimiter } from '@harsh_chaudhary/safe-limit';
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 const limiter = createLimiter({ pool, limit: 5, windowMs: 60_000 });
@@ -49,7 +49,7 @@ if (!d.allowed) {
 ### Express middleware
 
 ```ts
-import { rateLimit } from 'safe-limit';
+import { rateLimit } from '@harsh_chaudhary/safe-limit';
 
 app.post(
   '/api/feedback',
